@@ -75,9 +75,8 @@ const SHOPS = {
     stock: ['veggies', 'redberry', 'blueberry'],
   },
 
-  // Adam's General Store — the broadest stock in town. The original also sold an
-  // antidote potion; there is no poison status effect yet, so it is left out
-  // rather than sold as a no-op.
+  // Adam's General Store — the broadest stock in town, the antidote potion
+  // included: it cures poison and wards it off for 20 clicks.
   '216': {
     name: "Adam's General Store",
     keeper: {

@@ -13,7 +13,7 @@ const assert = require('node:assert/strict')
 const path = require('node:path')
 
 const ROOT = path.join(__dirname, '..')
-const { compactTurn, pushLedgerTurn, LEDGER_CAP } = require(path.join(ROOT, 'src/lib/game-engine/fight-ledger.js'))
+const { compactTurn, pushLedgerTurn, fileBurn, LEDGER_CAP } = require(path.join(ROOT, 'src/lib/game-engine/fight-ledger.js'))
 const { BattleState } = require(path.join(ROOT, 'src/lib/game-engine/battle-state.js'))
 
 // A resolved weapon turn, as resolveTurn returns it: 9 raw − 2 block = 7 to
@@ -248,4 +248,50 @@ test('a battle state files rows and hands them back on resume', () => {
   assert.deepEqual(state.turns.map((r) => r.t), [1, 2])
   const resume = state.getResumeSnapshot({ playerHp: 40, playerHpMax: 50 })
   assert.equal(resume.turns, state.turns)
+})
+
+// Poison burns on the click tick, after the turn's row is written, so the row
+// is amended: without it the HP from one row to the next did not add up.
+test('a poison burn is filed on the turn it followed and comes off your HP', () => {
+  const row = compactTurn(swing({ poisonApplied: { clicks: 4 } }), after())
+  assert.deepEqual(row.foe.fx, [{ k: 'poison', n: 4 }])
+  assert.equal(row.hp.you, 41)
+
+  assert.equal(fileBurn(row, 3), row)
+  assert.deepEqual(row.foe.fx, [{ k: 'poison', n: 4 }, { k: 'burn', n: 3 }])
+  assert.equal(row.hp.you, 38)
+
+  // A second burn on the same row adds to the first; nothing lands for 0.
+  fileBurn(row, 2)
+  fileBurn(row, 0)
+  assert.deepEqual(row.foe.fx, [{ k: 'poison', n: 4 }, { k: 'burn', n: 5 }])
+  assert.equal(row.hp.you, 36)
+
+  // A burn that kills leaves the row at 0, never below.
+  fileBurn(row, 999)
+  assert.equal(row.hp.you, 0)
+})
+
+test('a battle state counts a burn as damage taken and amends its last row', () => {
+  const enemy = { slug: 'snake', name: 'Snake', hp: 20, level: 5, att: 3, def: 1, description: '' }
+  const stats = { hp: 50, hpMax: 50, str: 5, dex: 5, mag: 5, def: 5, level: 6 }
+  const state = new BattleState({ playerId: 'p1', roomId: '001', enemy, playerStats: stats })
+
+  // No row kept yet: the damage still counts, and there is nothing to send.
+  assert.equal(state.recordStatusBurn(2), null)
+  assert.equal(state.totalDamageReceived, 2)
+
+  state.recordTurn(7, 3, false)
+  state.recordLedgerTurn(compactTurn(swing(), after({ turn: 1, playerHp: 45 })))
+  state.recordLedgerTurn(compactTurn(swing(), after({ turn: 2, playerHp: 42 })))
+  const amended = state.recordStatusBurn(2)
+  assert.equal(amended, state.turns[1])
+  assert.equal(state.turns[0].hp.you, 45)
+  assert.equal(state.turns[1].hp.you, 40)
+  assert.deepEqual(state.turns[1].foe.fx, [{ k: 'burn', n: 2 }])
+  assert.equal(state.totalDamageReceived, 7)
+
+  // The fight's closing HP for the log reads the amended row.
+  assert.equal(state.recordStatusBurn(0), null)
+  assert.equal(state.totalDamageReceived, 7)
 })

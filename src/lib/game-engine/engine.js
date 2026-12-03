@@ -18,6 +18,14 @@ const { debugLog, quietActionLogger } = require('../debug-log')
 const METRICS_INTERVAL_MS = 60_000
 
 /**
+ * The longest a player's next action waits for their last click tick to land
+ * (see `settleClickTick`). A tick is two round trips; this only matters when
+ * the database is stuck, and then the action goes ahead rather than freezing
+ * the player behind a write that may never return.
+ */
+const CLICK_TICK_SETTLE_MS = 3000
+
+/**
  * Whether an action's result was a spell cast — a standalone cast (heal, a
  * buff) or a strike thrown as a spell inside a fight. The original skipped
  * MP regen on that click (`noMPregen`) so a cast could not part-refund itself.
@@ -67,6 +75,8 @@ class GameEngine {
     // Map<playerId, Map<roomId, enemySlug>> — enemies waiting for a player when they return to a room.
     // Populated on room exit, consumed on room entry, cleared on disconnect.
     this.persistedEnemies = new Map()
+    // playerId -> the click tick still landing for them (see startClickTick).
+    this.pendingClickTicks = new Map()
     this.lastMetricsLoggedAt = 0
     this.lastTickProfile = null
     // Cached mirror of tick state (not authoritative - use tickClock methods instead)
@@ -241,6 +251,7 @@ class GameEngine {
     return this.playerQueue.enqueueAction(
       playerId,
       async () => {
+        await this.settleClickTick(playerId)
         const room = this.getOrCreateRoom(roomId)
         // Always use TickClock methods - single source of truth
         if (!this.tickClock) {
@@ -262,9 +273,7 @@ class GameEngine {
           // its regen broadcast and roster patch went to the room just left,
           // where nobody could see them any more.
           const tickRoomId = result?.transfer?.toRoomId || roomId
-          this.applyClickTick(playerId, tickRoomId, { result }).catch((err) => {
-            console.error('[GameEngine] Failed to apply click tick for player', playerId, err)
-          })
+          this.startClickTick(playerId, tickRoomId, { result })
         }
 
         this.handleActionResult({ roomId, playerId, result })
@@ -303,17 +312,62 @@ class GameEngine {
     return this.playerQueue.enqueueAction(
       playerId,
       async () => {
+        await this.settleClickTick(playerId)
         const room = this.findBattleRoom(playerId)
         if (!room) return null
         const result = await room.resolveTurn({ success: true, action: meta.kind, playerEvents: [] }, playerId, meta)
-        this.applyClickTick(playerId, room.roomId, { result }).catch((err) => {
-          console.error('[GameEngine] Failed to apply click tick for player', playerId, err)
-        })
+        this.startClickTick(playerId, room.roomId, { result })
         this.handleActionResult({ roomId: room.roomId, playerId, result })
         return result
       },
       { actionType: meta.kind }
     )
+  }
+
+  /**
+   * Start a counted action's click tick, and remember it until it lands.
+   *
+   * The tick stays off the action's critical path: the result is emitted
+   * without waiting on it. But it used to be off the player's queue as well,
+   * so a second click could resolve while the first click's poison was still
+   * being written. Two fast attacks at lethal HP could kill the enemy on the
+   * second while the first's poison took the player to 0: dead, with a
+   * victory and no death card. The player's next action now waits for this
+   * (`settleClickTick`), so a tick always lands between two actions, as it did
+   * in the original's one page load per click.
+   *
+   * @param {string} playerId
+   * @param {string} roomId
+   * @param {{ result?: Object }} [context]
+   * @returns {Promise<void>} never rejects
+   */
+  startClickTick(playerId, roomId, context) {
+    const tick = this.applyClickTick(playerId, roomId, context)
+      .catch((err) => {
+        console.error('[GameEngine] Failed to apply click tick for player', playerId, err)
+      })
+      .finally(() => {
+        if (this.pendingClickTicks.get(playerId) === tick) this.pendingClickTicks.delete(playerId)
+      })
+    this.pendingClickTicks.set(playerId, tick)
+    return tick
+  }
+
+  /**
+   * Wait for the player's last click tick, if one is still landing. Called at
+   * the head of every queued action, so there is never more than one pending.
+   * Capped, so a stuck write delays the next action instead of freezing it.
+   * @param {string} playerId
+   */
+  async settleClickTick(playerId) {
+    const tick = this.pendingClickTicks.get(playerId)
+    if (!tick) return
+    let timer
+    const cap = new Promise((resolve) => {
+      timer = setTimeout(resolve, CLICK_TICK_SETTLE_MS)
+    })
+    await Promise.race([tick, cap])
+    clearTimeout(timer)
   }
 
   /**
@@ -330,9 +384,13 @@ class GameEngine {
    * finish the player, and that death goes through the same defeat flow an
    * enemy's hit does; out of one it stops at 1 HP.
    *
-   * Runs off the action's critical path (fire-and-forget from
-   * processUserAction) — a slow regen write must never delay the action
-   * result the player is waiting on.
+   * Runs off the action's critical path (started by `startClickTick`, not
+   * awaited by the action) — a slow regen write must never delay the action
+   * result the player is waiting on. The player's next action does wait for it.
+   *
+   * A burn that lands in a fight is filed on the turn it followed
+   * (`BattleState.recordStatusBurn`), so the fight record adds up and a
+   * poison death reads as one.
    *
    * @param {string} playerId
    * @param {string} roomId
@@ -378,6 +436,15 @@ class GameEngine {
     const poisonTaken = vitals ? Math.max(0, afterRegen - vitals.hp) : 0
     const moved = Boolean(vitals && (vitals.hp !== vitals.prevHp || vitals.mp !== vitals.prevMp))
 
+    // In a fight the burn belongs to the turn it followed: it goes on that
+    // turn's ledger row and into the damage taken, and the amended row rides
+    // on the tick so the Turn sheet shows it. Checked live, not from
+    // `inBattle`: a fight that ended while the tick was landing has already
+    // written its record.
+    const ledgerTurn = poisonTaken > 0 && battle?.isActive && typeof battle.recordStatusBurn === 'function'
+      ? battle.recordStatusBurn(poisonTaken)
+      : null
+
     // One event carries the whole tick to the acting player: the click count,
     // the buff countdowns, the vitals when something moved them, and what did.
     this.emitToPlayer(playerId, 'player:clicks-update', {
@@ -386,6 +453,7 @@ class GameEngine {
       ...(moved ? { hp: vitals.hp, mp: vitals.mp } : {}),
       ...(regenTaken.hp > 0 || regenTaken.mp > 0 ? { regen: regenTaken } : {}),
       ...(poisonTaken > 0 ? { poison: { damage: poisonTaken, remaining: buffs.poisonClicks } } : {}),
+      ...(ledgerTurn ? { ledgerTurn } : {}),
     })
 
     if (moved) {
@@ -432,7 +500,9 @@ class GameEngine {
     // tick's WHERE means only the statement that took HP to 0 gets here.
     if (inBattle && vitals && vitals.hp <= 0 && vitals.prevHp > 0 && battle?.isActive) {
       const { resolveBattleDefeat } = require('./battle-action-handlers')
-      const defeat = await resolveBattleDefeat(playerId, room, battle, battle.enemyName, battle.enemySlug)
+      const defeat = await resolveBattleDefeat(playerId, room, battle, battle.enemyName, battle.enemySlug, {
+        message: `The ${battle.enemyName}'s poison finishes you. You black out...`,
+      })
       const username = room?.players?.get(playerId)?.username || 'A player'
       const ts = Date.now()
       this.handleActionResult({

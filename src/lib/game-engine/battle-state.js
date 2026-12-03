@@ -1,7 +1,7 @@
 const { getStatBuffBonuses } = require('./services/buff-service')
 const { getPassiveSkillBonuses } = require('../game-data/skills')
 const { getEnemyTraits } = require('../game-data/enemy-traits')
-const { pushLedgerTurn } = require('./fight-ledger')
+const { pushLedgerTurn, fileBurn } = require('./fight-ledger')
 
 /**
  * What the player is holding, as the skills read it: the weapon's category,
@@ -196,6 +196,22 @@ class BattleState {
   /** Keep a resolved turn's ledger row. The handlers build the row; this only files it. */
   recordLedgerTurn(row) {
     if (row) pushLedgerTurn(this.turns, row)
+  }
+
+  /**
+   * Poison that burned the player on the click tick after a turn. It is
+   * damage the fight dealt, so it counts toward what was taken, and it goes
+   * on the last ledger row so the HP between rows adds up. A fight with no
+   * row kept yet still counts the damage.
+   * @param {number} amount  HP the burn actually took
+   * @returns {Object|null}  the amended ledger row, or null when there was none
+   */
+  recordStatusBurn(amount) {
+    const burn = Math.max(0, Math.floor(Number(amount) || 0))
+    if (burn <= 0) return null
+    this.totalDamageReceived += burn
+    const last = this.turns.length > 0 ? this.turns[this.turns.length - 1] : null
+    return last ? fileBurn(last, burn) : null
   }
 
   applyDamageToEnemy(amount) {

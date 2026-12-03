@@ -104,8 +104,11 @@ function settleBattleWinPersistence(playerId, battleState, rewards) {
  * then refused with "you cannot leave while the enemy is here". The
  * player sat at 1 HP in the room that killed them while the database already
  * said they were in the respawn room — recoverable only by refreshing.
+ *
+ * `message` is the death card's line when something other than the enemy's
+ * own hit did it: the click tick passes one for a poison death.
  */
-async function resolveBattleDefeat(playerId, roomState, battleState, enemyName, enemySlug) {
+async function resolveBattleDefeat(playerId, roomState, battleState, enemyName, enemySlug, { message = null } = {}) {
   battleState.end()
   roomState.activeBattles.delete(playerId)
   // The player respawns elsewhere: clear the enemy slot so the killer does not
@@ -133,7 +136,7 @@ async function resolveBattleDefeat(playerId, roomState, battleState, enemyName, 
       buffs,
       // The whole fight, for the frozen box and the death card's record.
       turns: battleState.turns ?? [],
-      message: `The ${enemyName} overwhelms you. You black out...`,
+      message: message || `The ${enemyName} overwhelms you. You black out...`,
       summary: {
         outcome: 'LOSS',
         enemyName,

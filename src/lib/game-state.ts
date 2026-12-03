@@ -588,8 +588,12 @@ export interface GameState {
   updateRoomItems: (roomId: string, items: RoomItemView[]) => void
   setBattleStarted: (payload: { isAdvantageTurn: boolean; enemySlug: string; enemyName: string; enemyIcon: string; enemyLevel: number; enemyRank?: 'boss' | 'miniboss' | null; enemyAtt: number; enemyDef: number; enemyTraits?: EnemyTrait[]; enemyCurrentHp: number; enemyMaxHp: number; turnCount: number; canFlee: boolean; playerHp: number; playerHpMax: number; playerStr: number; playerDef: number; turns?: LedgerTurn[]; enemyPoison?: EnemyPoison | null }) => void
   updateBattleTurn: (payload: { enemyCurrentHp: number; enemyMaxHp: number; turnCount: number; canFlee: boolean; playerHp: number; playerHpMax: number; playerDealtDamage: number; enemyDealtDamage: number; playerRaw: number | null; enemyRaw: number; playerStrMax: number | null; playerDefMax: number; enemyStrMax: number; playerBlocked: number; enemyBlocked: number; multiplayerBonus: boolean; bonusPercent: number; missedFlyingMelee?: boolean; weaponCategory?: 'MELEE' | 'RANGED' | null; enemyDamageType?: 'MELEE' | 'RANGED' | 'MAGIC' | null; enemyAction?: BattleEnemyAction | null; ammo?: { slug: string; remaining: number | null } | null; actionMeta?: BattleActionMeta | null; spell?: BattleSpellCast | null; immuneToMagic?: boolean; immuneToWeapon?: 'MELEE' | 'RANGED' | null; extraShot?: BattleExtraShot | null; skill?: BattleSkillUse | null; playerDodged?: boolean; playerMp?: number; playerMpMax?: number; absorbed?: number; magicArmorLeft?: number; poisonApplied?: { clicks: number } | null; petrifyApplied?: number; petrifiedTurns?: number; extraHits?: BattleExtraHit[]; enemyDodged?: boolean; petrified?: boolean; melted?: boolean; enemyHealed?: number; enemyEffects?: BattleEnemyEffects; enemyPoison?: EnemyPoison | null; enemyPoisoned?: { perTurn: number; turns: number } | null; poisonRefused?: boolean; poisonTick?: EnemyPoisonTick | null; playerCurrency?: number; ledgerTurn?: LedgerTurn | null; turns?: LedgerTurn[] }) => void
-  /** A click tick moved the vitals mid-fight (regen, poison): keep the battle card's bars honest. */
-  syncBattleVitals: (vitals: { hp?: number }) => void
+  /**
+   * A click tick moved the vitals mid-fight (regen, poison): keep the battle
+   * card's bars honest. A poison burn also amends the turn's ledger row, and
+   * the server sends the row as it now stands.
+   */
+  syncBattleVitals: (vitals: { hp?: number; ledgerTurn?: LedgerTurn }) => void
   clearBattle: () => void
   setBattleResult: (result: BattleResult) => void
   clearBattleResult: () => void
@@ -823,12 +827,22 @@ export const useGameStore = create<GameState>()(
             : state.player,
         })),
 
-      syncBattleVitals: ({ hp }) =>
-        set((state) =>
-          state.battle.isInBattle && typeof hp === 'number'
-            ? { battle: { ...state.battle, playerHp: hp } }
-            : {}
-        ),
+      syncBattleVitals: ({ hp, ledgerTurn }) =>
+        set((state) => {
+          if (!state.battle.isInBattle) return {}
+          const hasHp = typeof hp === 'number'
+          // Only a row this fight already holds is replaced: a tick that
+          // lands after the next fight began must not plant an old row in it.
+          const holdsRow = Boolean(ledgerTurn && state.battle.turns.some((row) => row.t === ledgerTurn.t))
+          if (!hasHp && !holdsRow) return {}
+          return {
+            battle: {
+              ...state.battle,
+              ...(hasHp ? { playerHp: hp } : {}),
+              ...(holdsRow ? { turns: state.battle.turns.map((row) => (row.t === ledgerTurn!.t ? ledgerTurn! : row)) } : {}),
+            },
+          }
+        }),
 
       clearBattle: () =>
         set({ battle: { ...INITIAL_BATTLE_STATE }, itemPreview: null }),

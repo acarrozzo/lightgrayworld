@@ -3,6 +3,7 @@
 import { useGameStore } from '@/lib/game-state'
 import type { GatherCooldownView, SupplyView } from '@/lib/types/room'
 import type { Room, Player } from '@/lib/game-state'
+import type { LedgerTurn } from '@/lib/fight-ledger'
 import { useShallow } from 'zustand/react/shallow'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import React from 'react'
@@ -2885,6 +2886,8 @@ export default function GameInterface() {
       mp?: number
       regen?: { hp: number; mp: number }
       poison?: { damage: number; remaining: number }
+      /** The turn's ledger row, amended with a poison burn that landed in a fight. */
+      ledgerTurn?: LedgerTurn
     }>('player:clicks-update', (payload) => {
       const { player: currentPlayer, setPlayer: sp, syncBattleVitals } = useGameStore.getState()
       if (!currentPlayer) return
@@ -2896,7 +2899,8 @@ export default function GameInterface() {
       sp(next)
       // Mid-fight, the battle card keeps its own HP; a poison tick between
       // turns has to reach it too, or the card lags the header by a click.
-      if (typeof payload.hp === 'number') syncBattleVitals({ hp: payload.hp })
+      // The burn is also filed on the turn's row, for the Turn sheet.
+      if (typeof payload.hp === 'number' || payload.ledgerTurn) syncBattleVitals({ hp: payload.hp, ledgerTurn: payload.ledgerTurn })
       // What regen actually restored this click, floated off the bars.
       if (payload.regen && (payload.regen.hp > 0 || payload.regen.mp > 0)) triggerRegenGain(payload.regen)
     })

@@ -30,7 +30,7 @@
 const LEDGER_CAP = 400
 
 /**
- * @typedef {{ k: 'poison'|'stone'|'absorb'|'drainHp'|'drainMp'|'steal'|'armor'|'heal', n: number } | { k: 'rise' }} LedgerFx
+ * @typedef {{ k: 'poison'|'burn'|'stone'|'absorb'|'drainHp'|'drainMp'|'steal'|'armor'|'heal', n: number } | { k: 'rise' }} LedgerFx
  *
  * @typedef {Object} LedgerTurn
  * @property {number} t  The turn number, 1-based, as the card's "Turn N" counts it.
@@ -58,9 +58,11 @@ const LEDGER_CAP = 400
  * @property {{ dmg: number, name: string|null, dodged: boolean, pack: boolean }[]} foe.hits  Its hits after the first.
  * @property {boolean} foe.dodged  You dodged its first swing.
  * @property {LedgerFx[]} foe.fx  Poison, stone, absorb, drains, theft, Magic Armor, heal, resurrect.
+ *   `poison` is the poison a hit left on you; `burn` is what a running poison took on this
+ *   turn's click (`fileBurn`), absent on rows saved before it was recorded.
  * @property {'MAGIC'|'RANGED'} [foe.type]  What its hit was, on a hit or special turn; absent for
  *   melee, and on every row saved before the field existed (those read as melee).
- * @property {{ you: number, foe: number }} hp  Both sides after the turn.
+ * @property {{ you: number, foe: number }} hp  Both sides after the turn, your side after any burn.
  * @property {number|null} mp  Your MP after the turn, when the turn reported it.
  */
 
@@ -218,4 +220,29 @@ function pushLedgerTurn(turns, row) {
   return turns
 }
 
-module.exports = { LEDGER_CAP, compactTurn, pushLedgerTurn }
+/**
+ * File a poison burn on the row of the turn it followed.
+ *
+ * The burn lands on the click tick, after the turn's row is written, so the
+ * row is amended rather than built with it: the burn joins the enemy's
+ * effects and comes off your HP after. Without it the HP from one row to the
+ * next did not add up, and a poison death read as the enemy's last hit.
+ * A second burn on the same row adds to the first.
+ *
+ * @param {LedgerTurn} row
+ * @param {number} amount  HP the burn actually took
+ * @returns {LedgerTurn}  The same row, amended.
+ */
+function fileBurn(row, amount) {
+  const burn = Math.max(0, Math.floor(n(amount)))
+  if (!row || burn <= 0) return row
+  const fx = Array.isArray(row.foe?.fx) ? row.foe.fx : []
+  const filed = fx.find((f) => f.k === 'burn')
+  if (filed) filed.n += burn
+  else fx.push({ k: 'burn', n: burn })
+  if (row.foe) row.foe.fx = fx
+  if (row.hp) row.hp.you = Math.max(0, n(row.hp.you) - burn)
+  return row
+}
+
+module.exports = { LEDGER_CAP, compactTurn, pushLedgerTurn, fileBurn }

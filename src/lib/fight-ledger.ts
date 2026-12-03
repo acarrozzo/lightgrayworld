@@ -10,7 +10,7 @@
  */
 
 export type LedgerFx =
-  | { k: 'poison' | 'stone' | 'absorb' | 'drainHp' | 'drainMp' | 'steal' | 'armor' | 'heal'; n: number }
+  | { k: 'poison' | 'burn' | 'stone' | 'absorb' | 'drainHp' | 'drainMp' | 'steal' | 'armor' | 'heal'; n: number }
   | { k: 'rise' }
 
 export type LedgerMiss = 'flying' | 'immune-melee' | 'immune-ranged' | 'immune-magic' | 'dodged' | 'blocked'
@@ -115,6 +115,8 @@ export function fxLabel(fx: LedgerFx): string {
   switch (fx.k) {
     case 'poison':
       return `poisoned ${fx.n}`
+    case 'burn':
+      return `poison burns ${fx.n}`
     case 'stone':
       return `stone ${fx.n} turn${fx.n === 1 ? '' : 's'}`
     case 'absorb':

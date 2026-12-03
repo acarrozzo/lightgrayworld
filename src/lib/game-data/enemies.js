@@ -1920,9 +1920,8 @@ const ENEMIES = [
   //
   // Legacy perks that have a modern special get one (`power`, `crit`, `bite`);
   // `eDex` and `eMag` become the RANGED / MAGIC damage type, and `eFly` becomes
-  // isFlying. The two with no home yet — the Red Bandit's coin steal and the
-  // Death Worm's poison — are noted on the enemy rather than silently dropped.
-  // Legacy eSteal (20% of your coin on a hit) has no modern equivalent yet.
+  // isFlying. The Red Bandit's coin steal is `steals` and the Death Worm's
+  // poison is the `venom` special (see enemy-specials.js).
   {
     slug: 'red-bandit',
     zone: 'Rocky Flats',
