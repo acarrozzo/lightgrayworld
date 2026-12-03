@@ -229,7 +229,8 @@ export function countReadyQuests(ctx: RequirementContext): number {
 
 export type JournalView = { status: StatusFilter; sort: SortMode; search: string }
 
-function questMatchesSearch(row: JournalQuestRow, needle: string): boolean {
+/** `needle` is the search box's text, trimmed and lower-cased; an empty one matches every row. */
+export function questMatchesSearch(row: JournalQuestRow, needle: string): boolean {
   if (!needle) return true
   return `${row.def.title} ${row.def.objective} ${row.giver.name}`.toLowerCase().includes(needle)
 }
@@ -406,6 +407,35 @@ export function toggleSectionCollapsed(section: JournalGiverSection, prefs: Jour
     collapsed: collapsed ? prefs.collapsed.filter((id) => id !== section.key) : [...new Set([...prefs.collapsed, section.key])],
     unfolded: collapsed ? [...new Set([...prefs.unfolded, section.key])] : prefs.unfolded.filter((id) => id !== section.key),
   }
+}
+
+/** Where one quest sits in the journal: its row, its giver's section and its faction. */
+export type JournalQuestPlace = { group: JournalGroup; section: JournalGiverSection; row: JournalQuestRow }
+
+export function findQuestRow(groups: JournalGroup[], questId: string): JournalQuestPlace | null {
+  for (const group of groups) {
+    for (const section of group.givers) {
+      const row = section.rows.find((entry) => entry.questId === questId)
+      if (row) return { group, section, row }
+    }
+  }
+  return null
+}
+
+/**
+ * The prefs under which one quest's row is on show, for a link that leads to
+ * it (a followed quest beside the compass): its faction and its giver unfolded
+ * where those headings are drawn, and the status filter put back to All if it
+ * was hiding the row. Nothing else is touched, and the same object comes back
+ * when nothing was in the way. Search is not a pref; the panel clears it.
+ */
+export function revealQuestPrefs(place: JournalQuestPlace, prefs: JournalPrefs): JournalPrefs {
+  let next = prefs
+  if (!questMatchesStatus(place.row, next.status)) next = { ...next, status: 'all' }
+  // A fold only hides rows while its heading is drawn (see the panel's four layouts).
+  if (next.groupFaction && isGroupCollapsed(place.group, next)) next = toggleGroupCollapsed(place.group, next)
+  if (next.groupNpc && isSectionCollapsed(place.section, next)) next = toggleSectionCollapsed(place.section, next)
+  return next
 }
 
 /** True when any of filter, sort or search is off its default. */

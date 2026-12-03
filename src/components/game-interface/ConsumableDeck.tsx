@@ -15,31 +15,31 @@ interface ConsumableDeckProps {
   /** Tap the name to open it in the bag. Omit in a fight. */
   onOpen?: (playerItemId: string) => void
   emptyText?: string
-  /**
-   * What a link sent the player here to see (lib/feed-links `anchor`): a
-   * heading (`hp`, `mp`, `both`, `buffs`) or `item:<id>`. It is ringed; the
-   * holder scrolls to its `data-deck-anchor`.
-   */
-  highlight?: string | null
 }
 
-/** Ring for whatever a link pointed at. */
-export const DECK_HIGHLIGHT = 'rounded-lg ring-2 ring-line-focus ring-offset-1 ring-offset-surface-panel'
+/**
+ * On whatever carries a row's `data-deck-anchor`: the row is rounder than a
+ * bag row, and the glow a link leaves on it (lib/locate) follows its corners.
+ */
+export const DECK_ANCHOR = '[--located-radius:8px]'
 
-/** A ladder or group heading, marked so a link can land on it. */
-function DeckHeading({ anchor, highlight, className, children }: { anchor: string; highlight?: string | null; className: string; children: ReactNode }) {
+/**
+ * A ladder or group heading, marked so a link can land on it (lib/feed-links
+ * `anchor`: `hp`, `mp`, `both`, `buffs`). The holder scrolls to its
+ * `data-deck-anchor` and lights it.
+ */
+function DeckHeading({ anchor, className, children }: { anchor: string; className: string; children: ReactNode }) {
   return (
-    <span data-deck-anchor={anchor} className={`text-[9px] font-bold uppercase tracking-wider px-1 ${className} ${highlight === anchor ? DECK_HIGHLIGHT : ''}`}>
+    <span data-deck-anchor={anchor} className={`text-[9px] font-bold uppercase tracking-wider px-1 ${className}`}>
       {children}
     </span>
   )
 }
 
-/** One row's frame for a link to land on: the anchor, and the ring when it is the one. */
-function DeckSlot({ itemId, highlight, children }: { itemId: string; highlight?: string | null; children: ReactNode }) {
-  const anchor = `item:${itemId}`
+/** One row's frame for a link to land on (`item:<id>`). */
+function DeckSlot({ itemId, children }: { itemId: string; children: ReactNode }) {
   return (
-    <div data-deck-anchor={anchor} className={highlight === anchor ? DECK_HIGHLIGHT : undefined}>
+    <div data-deck-anchor={`item:${itemId}`} className={DECK_ANCHOR}>
       {children}
     </div>
   )
@@ -52,7 +52,7 @@ function DeckSlot({ itemId, highlight, children }: { itemId: string; highlight?:
  * same in and out of a fight. Hovering a row ghosts what it would restore onto
  * the vitals (the store's item preview), cleared on use and on unmount.
  */
-export default function ConsumableDeck({ inventory, hpFull, mpFull, disabled = false, onUse, onOpen, emptyText = 'No items to use.', highlight = null }: ConsumableDeckProps) {
+export default function ConsumableDeck({ inventory, hpFull, mpFull, disabled = false, onUse, onOpen, emptyText = 'No items to use.' }: ConsumableDeckProps) {
   const setItemPreview = useGameStore((s) => s.setItemPreview)
   const previewOnHover = useCallback((preview: ItemPreview | null) => (hovering: boolean) => {
     setItemPreview(hovering ? preview : null)
@@ -80,11 +80,11 @@ export default function ConsumableDeck({ inventory, hpFull, mpFull, disabled = f
             { key: 'mp', heading: 'MP', items: mpItems, full: mpFull, reason: 'Full MP', text: 'text-resource-mp' },
           ] as const).map((column) => (
             <div key={column.key} className="flex flex-col gap-1 min-w-0">
-              <DeckHeading anchor={column.key} highlight={highlight} className={`self-start ${column.text}`}>{column.heading}</DeckHeading>
+              <DeckHeading anchor={column.key} className={`self-start ${column.text}`}>{column.heading}</DeckHeading>
               {column.items.length === 0 ? (
                 <span className="text-[10px] text-fg-disabled italic px-1 py-1.5">None</span>
               ) : column.items.map((entry) => (
-                <DeckSlot key={entry.item.id} itemId={entry.item.id} highlight={highlight}>
+                <DeckSlot key={entry.item.id} itemId={entry.item.id}>
                   <ConsumableRow
                     entry={entry}
                     reason={column.full ? column.reason : null}
@@ -101,13 +101,13 @@ export default function ConsumableDeck({ inventory, hpFull, mpFull, disabled = f
       )}
 
       {/* Restores both: full rows under the ladders, the two numbers in their own colours. */}
-      {bothItems.length > 0 && <DeckHeading anchor="both" highlight={highlight} className="self-start text-hue-purple">HP & MP</DeckHeading>}
+      {bothItems.length > 0 && <DeckHeading anchor="both" className="self-start text-hue-purple">HP & MP</DeckHeading>}
       {bothItems.length > 0 && (
         <div className={ABILITY_GRID}>
           {bothItems.map((entry) => {
             const reason = hpFull && mpFull ? 'Full HP & MP' : null
             return (
-              <DeckSlot key={entry.item.id} itemId={entry.item.id} highlight={highlight}>
+              <DeckSlot key={entry.item.id} itemId={entry.item.id}>
                 <ConsumableRow
                   entry={entry}
                   reason={reason}
@@ -126,7 +126,7 @@ export default function ConsumableDeck({ inventory, hpFull, mpFull, disabled = f
           lasts sit beside the verb, as on every other row. */}
       {buffItems.length > 0 && (
         <>
-          <DeckHeading anchor="buffs" highlight={highlight} className="self-start text-fg-muted">Buffs</DeckHeading>
+          <DeckHeading anchor="buffs" className="self-start text-fg-muted">Buffs</DeckHeading>
           <div className={ABILITY_GRID}>
             {buffItems.map((entry) => {
               const bonus: NonNullable<ItemPreview['stats']> = {}
@@ -136,7 +136,7 @@ export default function ConsumableDeck({ inventory, hpFull, mpFull, disabled = f
                 }
               }
               return (
-                <DeckSlot key={entry.item.id} itemId={entry.item.id} highlight={highlight}>
+                <DeckSlot key={entry.item.id} itemId={entry.item.id}>
                   <ConsumableRow
                     entry={entry}
                     disabled={disabled}

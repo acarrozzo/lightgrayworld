@@ -12,7 +12,7 @@ import { refusalLink } from '@/lib/effect-sources'
 import { followFeedLink } from '@/lib/feed-links'
 import EntryRow, { EntryVerb } from '@/components/EntryRow'
 import { ABILITY_GRID, LevelTag, ROW_FRAME, SpellRow, useConsumableDeck } from './AbilityRows'
-import ConsumableDeck, { DECK_HIGHLIGHT } from './ConsumableDeck'
+import ConsumableDeck, { DECK_ANCHOR } from './ConsumableDeck'
 import AutoEquipRow, { type AutoEquipAction } from './AutoEquipRow'
 import { hasGearForMaxRow } from '@/lib/auto-equip'
 
@@ -56,8 +56,6 @@ export interface ActionDeckProps {
   /** On the deck's root: `flex-1` lets it fill a column its holder has pinned. */
   className?: string
   idPrefix?: string
-  /** What a link sent the player here to see (lib/feed-links `anchor`), ringed. */
-  highlight?: string | null
 }
 
 /**
@@ -93,7 +91,6 @@ export default function ActionDeck({
   listRef,
   className = '',
   idPrefix = 'action',
-  highlight = null,
 }: ActionDeckProps) {
   const { situation, target, isRanged, swingMax, groupScale } = context
   const { weapon, iconName: weaponIconName, name: weaponName } = weaponInHand(inventory)
@@ -293,7 +290,6 @@ export default function ActionDeck({
             disabled={isActing}
             onUse={onUseItem}
             onOpen={onOpenItem}
-            highlight={highlight}
           />
         )}
 
@@ -305,9 +301,8 @@ export default function ActionDeck({
             // on it that can spend MP is the Cast button itself.
             <div className={ABILITY_GRID}>
               {castableSpells.map((entry) => {
-                const anchor = `spell:${entry.def.id}`
                 return (
-                  <div key={entry.def.id} data-deck-anchor={anchor} className={highlight === anchor ? DECK_HIGHLIGHT : undefined}>
+                  <div key={entry.def.id} data-deck-anchor={`spell:${entry.def.id}`} className={DECK_ANCHOR}>
                     <SpellRow
                       entry={entry}
                       situation={situation}

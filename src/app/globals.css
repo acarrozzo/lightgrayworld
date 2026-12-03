@@ -197,6 +197,45 @@ button:focus-visible > .atlas-lit {
   }
 }
 
+/* A link that lands on one row (a drop on the victory card leading to its line
+   in the bag) lights that row for a moment: an accent ring and a soft glow
+   that settle onto it, breathe twice and fade, timed to start as the list
+   stops scrolling. `locate()` in lib/locate.ts sets the attribute and takes
+   it off. Drawn on ::after so it sits over the row's own frame and moves
+   nothing; the position rule is in the base layer so a target that is already
+   positioned keeps its own. The ring follows the target's corners: a target
+   rounder than a bag row says so with `--located-radius`. Reduced motion gets
+   a steady ring that fades. */
+@layer base {
+  [data-located] { position: relative; }
+}
+[data-located]::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: calc(var(--located-radius, 6px) + 3px);
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow:
+    0 0 0 1.5px color-mix(in srgb, var(--accent) 80%, transparent),
+    0 0 16px 2px color-mix(in srgb, var(--accent) 40%, transparent);
+  animation: located-pulse 2400ms ease-in-out 220ms both;
+}
+@keyframes located-pulse {
+  0% { opacity: 0; inset: -9px; }
+  14% { opacity: 1; inset: -3px; }
+  42% { opacity: 0.4; }
+  64% { opacity: 0.9; }
+  100% { opacity: 0; inset: -3px; }
+}
+@keyframes located-hold {
+  0%, 70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-located]::after { animation: located-hold 2400ms linear 220ms both; }
+}
+
 /* A never-held item landing on the victory card: its gold tile settles from
    slightly large once. Reduced-motion skips the move; the gold stays. */
 @keyframes victory-settle {

@@ -7,16 +7,16 @@ import type { TrackedQuestView } from '@/lib/tracked-quest'
 
 interface TrackedQuestsProps {
   quests: TrackedQuestView[]
-  /** Opens the Quests tab. */
-  onOpen: () => void
+  /** Opens the Quests tab on that quest's row. */
+  onOpen: (questId: string) => void
 }
 
 /** One followed quest: title and count on a line, the next step under it. */
-function Row({ quest, onOpen }: { quest: TrackedQuestView; onOpen: () => void }) {
+function Row({ quest, onOpen }: { quest: TrackedQuestView; onOpen: (questId: string) => void }) {
   return (
     <button
       type="button"
-      onClick={onOpen}
+      onClick={() => onOpen(quest.questId)}
       title="Open in Quests"
       className="flex w-full items-start gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-surface-raised/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-line-focus"
     >
@@ -34,8 +34,8 @@ function Row({ quest, onOpen }: { quest: TrackedQuestView; onOpen: () => void })
 
 /**
  * The quests you are following, beside the compass: a quiet list, each with
- * its next step. Any row opens the Quests tab; the pins there are how you
- * change the list.
+ * its next step. A row opens the Quests tab on that quest; the pins there are
+ * how you change the list.
  */
 export default function TrackedQuests({ quests, onOpen }: TrackedQuestsProps) {
   if (quests.length === 0) return null
@@ -97,9 +97,9 @@ export function TrackedQuestsButton({ quests, onOpen, roomId }: TrackedQuestsPro
         <div role="dialog" aria-label="Quests you are following" className="absolute left-0 top-9 w-[min(18rem,calc(100vw-1.5rem))] overflow-hidden rounded-lg border border-line-strong bg-surface-overlay shadow-xl shadow-black/40">
           <TrackedQuests
             quests={quests}
-            onOpen={() => {
+            onOpen={(questId) => {
               setIsOpen(false)
-              onOpen()
+              onOpen(questId)
             }}
           />
         </div>

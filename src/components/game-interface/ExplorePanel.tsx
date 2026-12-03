@@ -40,7 +40,7 @@ interface ExplorePanelProps {
   inventory?: InventoryItem[]
   /** The quests being followed, and how to open them. */
   trackedQuests?: TrackedQuestView[]
-  onOpenTrackedQuest?: () => void
+  onOpenTrackedQuest?: (questId: string) => void
   /** The centre of the compass ring: the World tab on its Map. Absent until World has been earned. */
   onOpenMap?: () => void
   onAction: (action: string | { type: string; data?: any }) => void

@@ -15,16 +15,30 @@
       "autoPort": true
     },
     {
-      "name": "lg-mini",
+      "name": "lgmini",
       "runtimeExecutable": "python3",
       "runtimeArgs": [
         "-m",
         "http.server",
         "4173",
         "--directory",
-        "public"
+        "/Users/anthonycarrozzo/Git/lgmini"
       ],
       "port": 4173
+    },
+    {
+      "name": "lgstorymaker",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "4174",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "/Users/anthonycarrozzo/Git/lgstorymaker"
+      ],
+      "port": 4174
     }
   ],
   "autoVerify": false

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { Search, ChevronDown, Check, Circle, HelpCircle, Pin } from 'lucide-react'
 import { useGameStore } from '@/lib/game-state'
 import type { RequirementContext } from '@/lib/quest-requirements'
@@ -18,6 +18,9 @@ import {
   unmetAcrossSections,
   DEFAULT_PREFS,
   isViewFiltered,
+  findQuestRow,
+  revealQuestPrefs,
+  questMatchesSearch,
   STATUS_FILTERS,
   SORT_MODES,
   type JournalGroup,
@@ -33,6 +36,7 @@ import QuestRequirements from '@/components/QuestRequirements'
 import QuestTypeTag from '@/components/QuestTypeTag'
 import Icon from '@/components/Icon'
 import { ScrollEnd } from '../LayerShell'
+import { locate } from '@/lib/locate'
 import FightRow, { type FightSummary } from '@/components/game-interface/FightRow'
 import { asLedgerTurns, type LedgerTurn } from '@/lib/fight-ledger'
 import KillListTab from './kill-list/KillListTab'
@@ -58,10 +62,21 @@ interface QuestsPanelProps {
    * same outcome asked twice is applied twice; null means the plain log.
    */
   battleLogPreset?: BattleLogPreset | null
+  /**
+   * One quest the journal opens on (a followed quest tapped beside the
+   * compass): its row is unhidden, opened, brought into view and lit. `seq`
+   * changes with each request so the same quest asked twice is shown twice.
+   */
+  focusQuest?: QuestFocus | null
 }
 
 export interface BattleLogPreset {
   outcome: BattleOutcome
+  seq: number
+}
+
+export interface QuestFocus {
+  questId: string
   seq: number
 }
 
@@ -322,7 +337,7 @@ function QuestRow({
   const rewards = rewardText(row.def.rewards)
 
   return (
-    <div className={`border transition-colors duration-150 ${frame} ${surface} ${open ? 'rounded-md' : 'rounded-md'} ${dim}`}>
+    <div data-quest-row={row.questId} className={`border transition-colors duration-150 ${frame} ${surface} ${open ? 'rounded-md' : 'rounded-md'} ${dim}`}>
       <div className={`flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 ${isDone ? 'min-h-[34px]' : 'min-h-[44px]'}`}>
         <button
           type="button"
@@ -565,6 +580,7 @@ export default function QuestsPanel({
   onTrackQuest,
   onOpenPlayerProfile,
   battleLogPreset = null,
+  focusQuest = null,
   isLoadingQuests,
   isResettingQuests,
   isLoggedIn,
@@ -581,8 +597,10 @@ export default function QuestsPanel({
   // Per-device conveniences: folded factions, filter, sort. Loaded after mount
   // so the server-rendered markup and the first client paint agree.
   const [prefs, setPrefs] = useState<JournalPrefs>(DEFAULT_PREFS)
+  const [prefsLoaded, setPrefsLoaded] = useState(false)
   useEffect(() => {
     setPrefs(loadJournalPrefs())
+    setPrefsLoaded(true)
   }, [])
   const updatePrefs = useCallback((next: JournalPrefs) => {
     setPrefs(next)
@@ -604,6 +622,36 @@ export default function QuestsPanel({
     [inventory, killList, player, quests, giversMet]
   )
   const groups = useMemo(() => buildJournal(ctx), [ctx])
+
+  // A link to one quest (a followed quest tapped beside the compass): undo
+  // whatever hides its row (a fold, the status filter, a search) and open it.
+  // It waits for the saved prefs, so the unfolding is added to them rather
+  // than written over them.
+  const rootRef = useRef<HTMLDivElement>(null)
+  const [landing, setLanding] = useState<QuestFocus | null>(null)
+  useEffect(() => {
+    if (!focusQuest || !prefsLoaded || activeTab !== 'quests') return
+    const place = findQuestRow(groups, focusQuest.questId)
+    if (!place) return
+    const shown = revealQuestPrefs(place, prefs)
+    if (shown !== prefs) updatePrefs(shown)
+    if (!questMatchesSearch(place.row, search.trim().toLowerCase())) setSearch('')
+    setOpenRows((prev) => (prev.has(place.row.key) ? prev : new Set(prev).add(place.row.key)))
+    setLanding(focusQuest)
+    // Only a new request (or the prefs arriving for the first one) should move
+    // the journal; progress on a quest is not a reason to jump to it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusQuest?.seq, prefsLoaded])
+  // Then bring the row into view and light it. `landing` is set in the same
+  // update that unhides the row, so by the time this runs the row is on the page.
+  useEffect(() => {
+    if (!landing) return
+    const frame = requestAnimationFrame(() => {
+      locate(rootRef.current?.querySelector(`[data-quest-row="${CSS.escape(landing.questId)}"]`))
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [landing])
+
   const view = useMemo(
     () => applyJournalView(groups, { status: prefs.status, sort: prefs.sort, search }),
     [groups, prefs.status, prefs.sort, search]
@@ -717,7 +765,7 @@ export default function QuestsPanel({
   }
 
   return (
-    <div className="relative w-full h-full flex flex-col min-h-0">
+    <div ref={rootRef} className="relative w-full h-full flex flex-col min-h-0">
 
       {activeTab === 'quests' && (
         <div className="flex-shrink-0 border-b border-line-subtle/50 px-4 py-2 space-y-2">

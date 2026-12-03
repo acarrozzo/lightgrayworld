@@ -66,8 +66,9 @@ interface InvLayerProps {
    */
   view: ItemFilterView
   onViewChange: (view: ItemFilterView) => void
-  /** One item to open and scroll to on arrival. */
+  /** One item to open and scroll to on arrival, and the request's count so a repeat is honored. */
   initialOpenId?: string | null
+  openSeq?: number
   newItemIds: Set<string>
   onClearNewItem: (itemId: string) => void
   /** Present only while standing at a crafting table. */
@@ -119,6 +120,7 @@ export default function InvLayer({
   view,
   onViewChange: setView,
   initialOpenId = null,
+  openSeq = 0,
   newItemIds,
   onClearNewItem,
   onOpenCrafting,
@@ -218,6 +220,7 @@ export default function InvLayer({
       view={view}
       onViewChange={setView}
       initialOpenId={initialOpenId}
+      openSeq={openSeq}
       onOpenItemChange={setOpenItem}
       onOpenCrafting={onOpenCrafting}
       className=""

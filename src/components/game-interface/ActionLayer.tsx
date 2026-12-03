@@ -11,6 +11,7 @@ import { useConsumableDeck } from './AbilityRows'
 import ActionDeck from './ActionDeck'
 import type { AutoEquipAction } from './AutoEquipRow'
 import LayerShell, { HeaderTabs, LayerLink, useDeck } from './LayerShell'
+import { locate } from '@/lib/locate'
 
 type RoomEnemyLike = Parameters<typeof targetFromRoomEnemy>[0]
 
@@ -33,7 +34,7 @@ interface ActionLayerProps {
   onOpenBook?: (tab: 'skills' | 'spells', highlightId?: string) => void
   /** Switches to the Inv tab. */
   onOpenInventory: (filter?: FilterTab, openItemId?: string) => void
-  /** A link's request: open on this sub-tab, with this heading or row scrolled to and ringed. */
+  /** A link's request: open on this sub-tab, with this heading or row scrolled to and lit. */
   focus?: ActionFocus | null
 }
 
@@ -83,8 +84,9 @@ export default function ActionLayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [battle.isInBattle])
 
-  // What the link pointed at: ringed until the player switches sub-tabs by
-  // hand, and scrolled into view one frame late, once its list has rendered.
+  // What the link pointed at: scrolled into view and lit one frame late, once
+  // its list has rendered. Switching sub-tabs by hand forgets it, so coming
+  // back to this one does not go there again.
   const [highlight, setHighlight] = useState<string | null>(focus?.anchor ?? null)
   useEffect(() => {
     if (!focus) return
@@ -96,10 +98,8 @@ export default function ActionLayer({
   useEffect(() => {
     if (!highlight) return
     const frame = requestAnimationFrame(() => {
-      listRef.current
-        ?.querySelector(`[data-deck-anchor="${CSS.escape(highlight)}"]`)
-        // A heading goes to the top, so the rows under it are in view; a row is centred.
-        ?.scrollIntoView({ block: highlight.includes(':') ? 'center' : 'start', behavior: 'smooth' })
+      // A heading goes to the top, so the rows under it are in view; a row is centred.
+      locate(listRef.current?.querySelector(`[data-deck-anchor="${CSS.escape(highlight)}"]`), highlight.includes(':') ? 'center' : 'start')
     })
     return () => cancelAnimationFrame(frame)
   }, [highlight, tab, focus?.seq])
@@ -164,7 +164,6 @@ export default function ActionLayer({
         listClassName=""
         listRef={listRef}
         idPrefix={presentation}
-        highlight={highlight}
       />
     </LayerShell>
   )

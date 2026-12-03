@@ -8,6 +8,7 @@ import { getItemDisplayOrder } from '@/lib/inventory-utils'
 import { getSellValue } from '@/lib/shop-pricing'
 import { getPrimaryItemAction, type PrimaryItemAction } from '@/lib/item-primary-action'
 import { useGearCompareSetting } from '@/lib/use-gear-compare'
+import { locate } from '@/lib/locate'
 import {
   type FilterTab,
   type ItemCategory,
@@ -53,8 +54,10 @@ interface InventoryDisplayProps {
   className?: string
   /** The item whose drawer is open, or null: the Inv tab previews its effect on the stats. */
   onOpenItemChange?: (item: InventoryItem | null) => void
-  /** One item to open and scroll to on arrival — the character panel's rows deep-link here. */
+  /** One item to open, scroll to and light on arrival: a drop on the victory card, an item named in the feed. */
   initialOpenId?: string | null
+  /** Changes with each request, so a second click on the same link goes to the item (and lights it) again. */
+  openSeq?: number
   /**
    * Supplied only while the player stands at a crafting table: the Crafting
    * group grows an "Open Crafting" button, as the original bag had.
@@ -129,6 +132,7 @@ export default function InventoryDisplay({
   hideSearch = false,
   className = 'p-4 sm:p-5',
   initialOpenId = null,
+  openSeq = 0,
   onOpenItemChange,
   onOpenCrafting,
 }: InventoryDisplayProps) {
@@ -171,23 +175,25 @@ export default function InventoryDisplay({
     if (initialFilter !== undefined) setOwnView(filterTabToView(initialFilter))
   }, [initialFilter])
 
-  // Its item rows deep-link one step further: open that item and bring it into
-  // view. One frame late, so the list it belongs to has rendered.
+  // Its item rows deep-link one step further: open that item, bring it into
+  // view and light it, so the eye lands on the row the link meant. One frame
+  // late, so the list it belongs to has rendered.
   useEffect(() => {
     if (!initialOpenId) return
     setOpenId(initialOpenId)
     // A link to something that is not new would land on an empty list.
     if (!newItemIds.has(initialOpenId)) setOnlyNew(false)
+    // So would a search that leaves the item out.
+    const target = inventory.find((item) => item.id === initialOpenId)
+    if (target && !words.every((word) => matchesWord(target, word))) setQuery('')
     const frame = requestAnimationFrame(() => {
-      document
-        .querySelector(`[data-bag-item="${CSS.escape(initialOpenId)}"]`)
-        ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      locate(document.querySelector(`[data-bag-item="${CSS.escape(initialOpenId)}"]`))
     })
     return () => cancelAnimationFrame(frame)
-    // Only the link's arrival should open and scroll; a new mark landing
-    // later is not a reason to do it again.
+    // Only the link's arrival should open and scroll (each click on it is an
+    // arrival); a new mark landing later is not a reason to do it again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialOpenId])
+  }, [initialOpenId, openSeq])
 
   useEffect(() => {
     setDropOpen(false)

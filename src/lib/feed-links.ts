@@ -12,10 +12,10 @@ export interface FeedLink {
   tab: TabId
   /** A sub-tab of that tab: 'skills', 'spells', 'kill-list', 'battle-log', 'party', 'dm', 'map', 'teleport', a bag group. */
   sub?: string
-  /** Inv only: the item to open and ring. */
+  /** Inv only: the item to open and light (lib/locate). */
   itemId?: string
   /**
-   * Actions only: what to scroll to and ring on that sub-tab — a heading
+   * Actions only: what to scroll to and light on that sub-tab — a heading
    * (`buffs`, `hp`, `mp`), `item:<playerItemId>` or `spell:<spellId>`. The
    * deck marks each with `data-deck-anchor`.
    */

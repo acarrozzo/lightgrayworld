@@ -56,7 +56,7 @@ export function effectSource(field: string, player: Player | null | undefined, i
   return null
 }
 
-/** Where a source lives: its row in the Actions tab, ringed. */
+/** Where a source lives: its row in the Actions tab, lit. */
 export function effectSourceLink(source: EffectSource): FeedLink {
   return source.kind === 'spell'
     ? { tab: 'actions', sub: 'spells', anchor: `spell:${source.entry.def.id}` }

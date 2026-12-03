@@ -42,6 +42,7 @@ import { useVisitedRooms } from '@/lib/visited-rooms'
 import { trackedQuestView, useTrackedQuests } from '@/lib/tracked-quest'
 import { buildJournal } from '@/lib/quest-journal'
 import { registerFeedLinkHandler, type FeedLink } from '@/lib/feed-links'
+import { locate } from '@/lib/locate'
 import { ACTION_TABS, type ActionFocus, type ActionTab } from '@/lib/use-action-tab'
 import { expiredEffectLink } from '@/lib/effect-sources'
 import { useWorldFeedStore } from '@/store/worldFeedStore'
@@ -76,7 +77,7 @@ import { usePresenceHeartbeat } from './game-interface/usePresenceHeartbeat'
 import { idleFeedLine } from '@/lib/presence/idle'
 import { DirectoryContent } from './game-interface/DirectoryContent'
 import CharPanel from './game-interface/panels/CharPanel'
-import QuestsPanel, { QUEST_SUB_TABS, type QuestsTab, type BattleLogPreset, type BattleOutcome } from './game-interface/panels/QuestsPanel'
+import QuestsPanel, { QUEST_SUB_TABS, type QuestsTab, type BattleLogPreset, type BattleOutcome, type QuestFocus } from './game-interface/panels/QuestsPanel'
 import { countReadyQuests } from '@/lib/quest-journal'
 import type { WorldEntry, WorldTab } from './game-interface/WorldLayer'
 import PanelResizeHandle from './game-interface/PanelResizeHandle'
@@ -285,7 +286,9 @@ export default function GameInterface() {
   }, [feedPanel.width])
   const [isShopModalOpen, setIsShopModalOpen] = useState(false)
   // One entry the book should ring, set by a character-panel row.
-  const [bookHighlight, setBookHighlight] = useState<string | null>(null)
+  // The entry a link opened the book on. `seq` counts the requests, so the
+  // same entry asked for twice is shown twice.
+  const [bookHighlight, setBookHighlight] = useState<{ id: string; seq: number } | null>(null)
 
   // The Char tab's pages: the character sheet, and the two books.
   const [charTab, setCharTab] = useState<'char' | BookTab>('char')
@@ -304,13 +307,13 @@ export default function GameInterface() {
   }, [])
 
   /**
-   * Open the Skill book or the Spell book, optionally ringing one skill or
+   * Open the Skill book or the Spell book, optionally lighting one skill or
    * spell. They are pages of the Char tab, so this goes there — docked, or
    * full screen if that is how it was last left; `fullScreen` forces the
    * window (the teacher's room button) without changing the memory.
    */
   const handleOpenBook = useCallback((tab: BookTab, highlightId?: string, options?: { fullScreen?: boolean }) => {
-    setBookHighlight(highlightId ?? null)
+    setBookHighlight((prev) => (highlightId ? { id: highlightId, seq: (prev?.seq ?? 0) + 1 } : null))
     setCharTab(tab)
     setCenterActiveTab('char')
     setBookFullScreen(options?.fullScreen ?? readBookFullScreen())
@@ -366,6 +369,8 @@ export default function GameInterface() {
   // A filter the Battle Log opens on (the Char page's Deaths line). Cleared by
   // every other way to the tab, so the log is plain again when opened by hand.
   const [battleLogPreset, setBattleLogPreset] = useState<BattleLogPreset | null>(null)
+  // The one quest the journal was asked to open on; forgotten when the tab is left.
+  const [questFocus, setQuestFocus] = useState<QuestFocus | null>(null)
   const [forceWorldChatMode, setForceWorldChatMode] = useState<InputMode | undefined>(undefined)
   const quests = useGameStore((s) => s.quests)
   const setQuests = useGameStore((s) => s.setQuests)
@@ -395,7 +400,9 @@ export default function GameInterface() {
   const [inventoryView, setInventoryView] = useState<ItemFilterView>(() => filterTabToView())
   // One item the bag should open on arrival, set by a character-panel row and
   // cleared when the player leaves the tab so the same row can send them back.
-  const [inventoryOpenId, setInventoryOpenId] = useState<string | null>(null)
+  // The item a link opened the bag on. `seq` counts the requests, so the
+  // same item clicked twice is opened, scrolled to and lit twice.
+  const [inventoryOpen, setInventoryOpen] = useState<{ id: string; seq: number } | null>(null)
   const [newItemIds, setNewItemIds] = useState<Set<string>>(new Set())
   const [hasQuestUpdate, setHasQuestUpdate] = useState(false)
   // Quests ready to turn in, for the tab badge. The same evaluation the
@@ -2411,7 +2418,7 @@ export default function GameInterface() {
     if (leftInventory) {
       setNewItemIds(prev => (prev.size > 0 ? new Set() : prev))
       setInventoryView(filterTabToView())
-      setInventoryOpenId(null)
+      setInventoryOpen(null)
     }
   }, [centerActiveTab])
 
@@ -3667,7 +3674,7 @@ export default function GameInterface() {
   // the deck, optionally filtered and with one item's drawer open.
   const handleSwitchToInventory = useCallback((filter?: FilterTab, openItemId?: string) => {
     if (filter !== undefined) setInventoryView(filterTabToView(filter))
-    setInventoryOpenId(openItemId ?? null)
+    setInventoryOpen((prev) => (openItemId ? { id: openItemId, seq: (prev?.seq ?? 0) + 1 } : null))
     openTab('inv')
   }, [openTab])
 
@@ -3730,13 +3737,18 @@ export default function GameInterface() {
     for (const row of trackedRows) if (row.state === 'completed') removeTracked(row.questId)
   }, [trackedRows, removeTracked])
   const trackedQuests = useMemo(() => trackedRows.filter((row) => row.state !== 'completed').map((row) => trackedQuestView(row, visitedNames)), [trackedRows, visitedNames])
+  // A followed quest beside the compass leads to its own row in the journal.
+  const openTrackedQuest = useCallback((questId: string) => {
+    setQuestFocus((prev) => ({ questId, seq: (prev?.seq ?? 0) + 1 }))
+    openTab('quests')
+  }, [openTab])
 
   // Points are spent on the Char page itself; anything that says "spend your
-  // points" goes there and brings the controls into view.
+  // points" goes there, brings the controls into view and lights them.
   const openCharPoints = useCallback(() => {
     openTab('char')
     requestAnimationFrame(() => {
-      document.getElementById('char-points')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      locate(document.getElementById('char-points'), 'start')
     })
   }, [openTab])
 
@@ -3865,6 +3877,7 @@ export default function GameInterface() {
   }
   useEffect(() => {
     if (centerActiveTab !== 'actions') setActionFocus(null)
+    if (centerActiveTab !== 'quests') setQuestFocus(null)
   }, [centerActiveTab])
   useEffect(() => {
     registerFeedLinkHandler((link) => followLinkRef.current(link))
@@ -3883,7 +3896,8 @@ export default function GameInterface() {
         hasTarget={roomEnemy !== null}
         canHunt={canHunt}
         tab={charTab}
-        highlightId={bookHighlight}
+        highlightId={bookHighlight?.id ?? null}
+        highlightSeq={bookHighlight?.seq}
         onLearned={(updatedPlayer) => {
           // Merge: the server's row wins, client-only fields (buffs, presence) survive.
           const current = useGameStore.getState().player
@@ -3921,6 +3935,7 @@ export default function GameInterface() {
           <QuestsPanel
             activeTab={questsTab}
             battleLogPreset={battleLogPreset}
+            focusQuest={questFocus}
             trackedQuestIds={trackedQuestStore.ids}
             onTrackQuest={trackedQuestStore.toggle}
             onOpenPlayerProfile={handleOpenPlayerProfile}
@@ -3980,7 +3995,7 @@ export default function GameInterface() {
       default:
         return null
     }
-  }, [goToExplore, centerActiveTab, charTab, questsTab, battleLogPreset, trackedQuestStore.ids, trackedQuestStore.toggle, bookFullScreen, renderBook, spBookTab, handlePointsSpent, handleOpenBook, battle.isInBattle, roomEnemy, canHunt, setPlayer, player, handleAction, handleSwitchToInventory, inventory, newItemIds, quests, isLoadingQuests, isResettingQuests, isLoggedIn, handleResetQuests, currentRoom, handleOpenWorldChat, socket, customAction, isLoadingRoom, customActionInputRef, setUnreadCount, forceWorldChatMode, forceFeedFilter, forceFeedChatSubFilter, handleLogoutFlow, appendDMFeed, playersSubTab, totalDmUnread, battle.isInBattle, roomEnemy, handleOpenBook, inventoryOpenId, party, roomPlayers, pendingFollowIds])
+  }, [goToExplore, centerActiveTab, charTab, questsTab, battleLogPreset, trackedQuestStore.ids, trackedQuestStore.toggle, bookFullScreen, renderBook, spBookTab, handlePointsSpent, handleOpenBook, battle.isInBattle, roomEnemy, canHunt, setPlayer, player, handleAction, handleSwitchToInventory, inventory, newItemIds, quests, questFocus, isLoadingQuests, isResettingQuests, isLoggedIn, handleResetQuests, currentRoom, handleOpenWorldChat, socket, customAction, isLoadingRoom, customActionInputRef, setUnreadCount, forceWorldChatMode, forceFeedFilter, forceFeedChatSubFilter, handleLogoutFlow, appendDMFeed, playersSubTab, totalDmUnread, battle.isInBattle, roomEnemy, handleOpenBook, inventoryOpen, party, roomPlayers, pendingFollowIds])
 
   if (!player || !isLoggedIn) {
     return <div>Loading...</div>
@@ -4063,8 +4078,8 @@ export default function GameInterface() {
               active={charTab}
               home="char"
               onChange={(next) => {
-                // Switching pages by hand leaves the ring behind: it belonged
-                // to the row that sent the player here.
+                // Switching pages by hand forgets the entry a link pointed at:
+                // it belonged to the row that sent the player here.
                 setBookHighlight(null)
                 setCharTab(next)
                 // A book opened from its pill is docked, or full screen if
@@ -4182,7 +4197,8 @@ export default function GameInterface() {
     teleportBlockedReason,
     invView: inventoryView,
     onInvViewChange: setInventoryView,
-    invOpenId: inventoryOpenId,
+    invOpenId: inventoryOpen?.id ?? null,
+    invOpenSeq: inventoryOpen?.seq,
     newItemIds,
     onClearNewItem: (itemId) => {
       setNewItemIds(prev => {
@@ -4486,7 +4502,7 @@ export default function GameInterface() {
                 player={player}
                 inventory={inventory}
                 trackedQuests={trackedQuests}
-                onOpenTrackedQuest={() => openTab('quests')}
+                onOpenTrackedQuest={openTrackedQuest}
                 isPartyMember={isPartyMember}
                 onOpenMap={unlocks.open.has('tab:world') ? openMap : undefined}
                 currentAction={action}
@@ -4687,7 +4703,7 @@ export default function GameInterface() {
                   player={player}
                   inventory={inventory}
                   trackedQuests={trackedQuests}
-                  onOpenTrackedQuest={() => openTab('quests')}
+                  onOpenTrackedQuest={openTrackedQuest}
                   isPartyMember={isPartyMember}
                   onOpenMap={unlocks.open.has('tab:world') ? openMap : undefined}
                   isMoveInProgress={isMoveInProgress}

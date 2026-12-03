@@ -23,6 +23,7 @@ import { buildKillList, killRecordNote } from '@/lib/kill-list'
 import type { QuestsTab, BattleOutcome } from '@/components/game-interface/panels/QuestsPanel'
 
 import type { FilterTab } from '@/lib/inventory-categories'
+import { locate } from '@/lib/locate'
 
 interface CharPanelProps {
   player: Player
@@ -334,7 +335,7 @@ export default function CharPanel({ player, onSwitchToInventory, onOpenBook, boo
                 {tp > 0 && isLoggedIn && (
                   <button
                     type="button"
-                    onClick={() => document.getElementById('char-points')?.scrollIntoView({ block: 'start', behavior: 'smooth' })}
+                    onClick={() => locate(document.getElementById('char-points'), 'start')}
                     className="ml-auto text-[11px] font-semibold text-status-success hover:underline underline-offset-2 focus:outline-none focus-visible:ring-1 focus-visible:ring-line-focus rounded-sm"
                   >
                     {tp} TP to spend ›

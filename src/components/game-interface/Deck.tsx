@@ -40,6 +40,7 @@ export interface DeckContentProps {
   invView: ItemFilterView
   onInvViewChange: (view: ItemFilterView) => void
   invOpenId?: string | null
+  invOpenSeq?: number
   newItemIds: Set<string>
   onClearNewItem: (itemId: string) => void
   onOpenCrafting?: () => void
@@ -58,7 +59,7 @@ export interface DeckContentProps {
   onOpenBook?: (tab: 'skills' | 'spells', highlightId?: string) => void
   /** Switch to the Inv tab, optionally filtered and with one item open. */
   onOpenInventory: (filter?: FilterTab, openItemId?: string) => void
-  /** A link's request for the Actions tab: a sub-tab, and what on it to ring. */
+  /** A link's request for the Actions tab: a sub-tab, and what on it to light. */
   actionFocus?: ActionFocus | null
 }
 
@@ -91,6 +92,7 @@ export function DeckContent({ tab, ...props }: DeckContentProps & { tab: DeckTab
         view={props.invView}
         onViewChange={props.onInvViewChange}
         initialOpenId={props.invOpenId}
+        openSeq={props.invOpenSeq}
         newItemIds={props.newItemIds}
         onClearNewItem={props.onClearNewItem}
         onOpenCrafting={props.onOpenCrafting}

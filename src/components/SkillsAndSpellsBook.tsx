@@ -5,6 +5,7 @@ import { Player, useGameStore } from '@/lib/game-state'
 import Icon from './Icon'
 import { ScrollEnd } from './game-interface/LayerShell'
 import { getTabButtonColorClasses } from '@/lib/tabColors'
+import { locate } from '@/lib/locate'
 import {
   buildSpellbook,
   castBlockedReason,
@@ -80,10 +81,12 @@ interface SkillsAndSpellsBookProps {
    */
   showSpBar?: boolean
   /**
-   * One entry to scroll to and ring on open — the character panel's rows and
+   * One entry to scroll to and light on open — the character panel's rows and
    * the battle deck send the player here to read what they just tapped.
    */
   highlightId?: string | null
+  /** Changes with each request, so a second tap on the same name goes to the entry (and lights it) again. */
+  highlightSeq?: number
   onLearned: (updatedPlayer: Player) => void
   onCast: (spellId: string) => void
   onUseSkill: (skillId: string) => void
@@ -105,6 +108,7 @@ export default function SkillsAndSpellsBook({
   tab,
   showSpBar = true,
   highlightId = null,
+  highlightSeq = 0,
   onLearned,
   onCast,
   onUseSkill,
@@ -118,17 +122,15 @@ export default function SkillsAndSpellsBook({
     setNotice(null)
   }, [tab])
 
-  // Bring the entry the player tapped into view. One frame late, so the list
-  // it belongs to has rendered; a stale id simply matches nothing.
+  // Bring the entry the player tapped into view and light it. One frame late,
+  // so the list it belongs to has rendered; a stale id simply matches nothing.
   useEffect(() => {
     if (!highlightId) return
     const frame = requestAnimationFrame(() => {
-      document
-        .querySelector(`[data-book-entry="${CSS.escape(highlightId)}"]`)
-        ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      locate(document.querySelector(`[data-book-entry="${CSS.escape(highlightId)}"]`))
     })
     return () => cancelAnimationFrame(frame)
-  }, [highlightId, tab])
+  }, [highlightId, highlightSeq, tab])
 
   if (!player) return null
 
@@ -221,7 +223,6 @@ export default function SkillsAndSpellsBook({
                         <SkillCard
                           key={entry.def.id}
                           entry={entry}
-                          highlighted={entry.def.id === highlightId}
                           sp={sp}
                           gear={gear}
                           busy={busy === entry.def.id}
@@ -249,7 +250,6 @@ export default function SkillsAndSpellsBook({
                         <SpellCard
                           key={entry.def.id}
                           entry={entry}
-                          highlighted={entry.def.id === highlightId}
                           sp={sp}
                           busy={busy === entry.def.id}
                           anyBusy={Boolean(busy)}
@@ -359,8 +359,6 @@ function LearnControls({
 
 interface SkillCardProps {
   entry: SkillbookEntry
-  /** Tapped from somewhere else and ringed here. */
-  highlighted?: boolean
   sp: number
   gear: GearContext
   busy: boolean
@@ -402,7 +400,7 @@ function passiveStatus(entry: SkillbookEntry, gear: GearContext): string {
   }
 }
 
-function SkillCard({ entry, highlighted = false, sp, gear, busy, anyBusy, skillUseDisabledReason, onLearn, onUse }: SkillCardProps) {
+function SkillCard({ entry, sp, gear, busy, anyBusy, skillUseDisabledReason, onLearn, onUse }: SkillCardProps) {
   const { def, level, maxLevel, nextLearnCost, castCost, preview, usable, teachers } = entry
   const tone = skillTone(def.hue)
   const locked = maxLevel <= 0
@@ -415,9 +413,9 @@ function SkillCard({ entry, highlighted = false, sp, gear, busy, anyBusy, skillU
   return (
     <div
       data-book-entry={def.id}
-      className={`rounded-xl border px-4 py-3 flex gap-3 transition-shadow ${
+      className={`rounded-xl [--located-radius:12px] border px-4 py-3 flex gap-3 transition-shadow ${
         locked ? 'border-line-subtle/60 bg-surface-panel/40 opacity-70' : `${tone.card} bg-surface-panel/80`
-      } ${highlighted ? 'ring-2 ring-line-focus' : ''}`}
+      }`}
     >
       <div className="flex-shrink-0 flex flex-col items-center gap-1 pt-0.5">
         <Icon name={def.icon} size={40} className={locked ? 'text-fg-disabled' : tone.text} />
@@ -502,8 +500,6 @@ function SkillCard({ entry, highlighted = false, sp, gear, busy, anyBusy, skillU
 
 interface SpellCardProps {
   entry: SpellbookEntry
-  /** Tapped from somewhere else and ringed here. */
-  highlighted?: boolean
   sp: number
   busy: boolean
   anyBusy: boolean
@@ -512,7 +508,7 @@ interface SpellCardProps {
   onCast: () => void
 }
 
-function SpellCard({ entry, highlighted = false, sp, busy, anyBusy, castDisabledReason, onLearn, onCast }: SpellCardProps) {
+function SpellCard({ entry, sp, busy, anyBusy, castDisabledReason, onLearn, onCast }: SpellCardProps) {
   const { def, level, maxLevel, nextLearnCost, castCost, preview, castable, teachers } = entry
   const tone = spellTone(def.hue)
   const locked = maxLevel <= 0
@@ -524,9 +520,9 @@ function SpellCard({ entry, highlighted = false, sp, busy, anyBusy, castDisabled
   return (
     <div
       data-book-entry={def.id}
-      className={`rounded-xl border px-4 py-3 flex gap-3 transition-shadow ${
+      className={`rounded-xl [--located-radius:12px] border px-4 py-3 flex gap-3 transition-shadow ${
         locked ? 'border-line-subtle/60 bg-surface-panel/40 opacity-70' : `${tone.card} bg-surface-panel/80`
-      } ${highlighted ? 'ring-2 ring-line-focus' : ''}`}
+      }`}
     >
       <div className="flex-shrink-0 flex flex-col items-center gap-1 pt-0.5">
         <Icon name={def.icon} size={40} className={locked ? 'text-fg-disabled' : tone.text} />
