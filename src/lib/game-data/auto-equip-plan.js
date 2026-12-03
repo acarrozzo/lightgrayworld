@@ -56,6 +56,7 @@ const MODES = /** @type {const} */ ({
     stat: 'str',
     label: 'STR (one-handed)',
     weaponLabel: 'one-handed weapon',
+    needsWeapon: true,
     allowsFists: true,
     mainFilter: (template) => template.weaponCategory === 'MELEE' && !isTwoHanded(template),
   },
@@ -63,6 +64,7 @@ const MODES = /** @type {const} */ ({
     stat: 'str',
     label: 'STR (two-handed)',
     weaponLabel: 'two-handed weapon',
+    needsWeapon: true,
     allowsFists: false,
     mainFilter: (template) => template.weaponCategory === 'MELEE' && isTwoHanded(template),
   },
@@ -206,6 +208,13 @@ function pickBest(rows, score) {
  * running buff — added to both totals so they read as the real stat. It
  * cannot change what is picked, and `deltas` do not need it.
  *
+ * `dressed` says whether the planned loadout is a set for this mode at all,
+ * which "nothing changes" alone cannot: 1H and 2H are two ways to the same
+ * stat, so each needs a weapon of its own kind in hand; DEX, MAG and DEF
+ * need any piece that raises the stat. A plan with no changes and
+ * `dressed` is the player wearing their best; with no changes and not
+ * `dressed`, they own nothing for it.
+ *
  * @param {Array<{ id: string, quantity: number, isEquipped: boolean, slot: string|null, template: { slug: string, name: string, equipSlot: string|null, weaponCategory: string|null, metadata: any } }>} inventory
  * @param {{ mode: AutoEquipMode, skipNegatives?: boolean, skillLevels?: Record<string, number>|null, base?: number }} options
  * @returns {{
@@ -214,6 +223,7 @@ function pickBest(rows, score) {
  *   before: number, after: number,
  *   deltas: { str: number, dex: number, mag: number, def: number },
  *   missingWeapon: boolean,
+ *   dressed: boolean,
  * }}
  */
 function planAutoEquip(inventory, { mode, skipNegatives = false, skillLevels = null, base = 0 }) {
@@ -337,6 +347,9 @@ function planAutoEquip(inventory, { mode, skipNegatives = false, skillLevels = n
     after: startingBase + gearSide(final, stat),
     deltas,
     missingWeapon: weaponCandidates.length === 0,
+    dressed: def.needsWeapon
+      ? Boolean(finalMain && def.mainFilter(finalMain.template))
+      : [...final.values()].some((row) => row && statValue(row, stat) > 0),
   }
 }
 

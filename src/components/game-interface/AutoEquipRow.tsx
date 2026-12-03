@@ -21,7 +21,7 @@ import {
 export type AutoEquipAction = { type: 'auto_equip'; data: { mode: AutoEquipMode; skipNegatives: boolean } }
 
 /**
- * `inline`: the bag's MAX line — label, info dot, chips, filter, flyouts
+ * `inline`: the bag's Auto Gear line — label, info dot, chips, filter, flyouts
  * opening downward. `deck`: the gear row at the foot of the deck's Attack
  * list — icon, name, subline, the chips under them and the filter where a
  * row's verb sits, flyouts opening upward so they never fall under the
@@ -36,10 +36,22 @@ interface AutoEquipRowProps {
 }
 
 const CHIP =
-  'px-2.5 py-1 text-[11px] font-semibold rounded border transition-colors duration-200 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus'
+  'py-1 text-[11px] rounded border transition-colors duration-200 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus'
 
-/** A chip that would change nothing: dashed, dim, checked. It still answers hover with the flyout. */
-const CHIP_DONE = 'border-dashed border-line-subtle text-fg-disabled bg-transparent cursor-default hover:bg-transparent'
+/** A press would change gear: the stat's tint, as the chips have always been. Joined by the mode's own colours. */
+const CHIP_SWITCH = 'px-2.5 font-semibold disabled:hover:bg-transparent'
+
+/**
+ * The set being worn: the boldest chip in the row, filled with its stat and
+ * tagged MAX. It has nothing left to do, so it does not send, but it is a
+ * status, not a refusal, and must never read as switched off. Joined by the
+ * mode's worn colours.
+ */
+const CHIP_WORN = 'inline-flex items-center gap-1.5 pl-2.5 pr-1 font-extrabold cursor-default'
+const CHIP_TAG = 'rounded-[3px] bg-surface-canvas px-1 text-[9px] font-extrabold leading-[14px] tracking-wider'
+
+/** Nothing owned is for this chip: dashed and dim, the one state that looks off. It still answers hover with why. */
+const CHIP_EMPTY = 'px-2.5 font-semibold border-dashed border-line-subtle text-fg-disabled bg-transparent cursor-default hover:bg-transparent'
 
 /** How long a press stays "in flight" if no inventory ever comes back (a refused action, a dropped socket). */
 const PENDING_TIMEOUT_MS = 4000
@@ -86,7 +98,7 @@ function PreviewFlyout({ mode, preview, side }: { mode: AutoEquipModeDef; previe
         </>
       ) : (
         <p className="mt-1 text-fg-muted">
-          Already wearing your best: {preview.stat.toUpperCase()} {preview.after}
+          {preview.emptyReason ?? `Already wearing your best: ${preview.stat.toUpperCase()} ${preview.after}`}
         </p>
       )}
     </div>
@@ -94,8 +106,8 @@ function PreviewFlyout({ mode, preview, side }: { mode: AutoEquipModeDef; previe
 }
 
 /**
- * MAX 1H · 2H · DEX · MAG · DEF — one tap dresses the player in their best gear for
- * that stat, the way the original's stats-quick row did. The slider button
+ * Auto Gear, 1H · 2H · DEX · MAG · DEF — one tap dresses the player in their best gear for
+ * that stat, the way the original's MAX row did. The slider button
  * opens the one option: skip items that carry a negative stat.
  *
  * A press is one server action; the chips lock until the server's answer
@@ -107,17 +119,20 @@ function PreviewFlyout({ mode, preview, side }: { mode: AutoEquipModeDef; previe
  * the chips, the stat line and the header stay as they are. Touch, with no
  * hover, just presses.
  *
- * In the deck a chip that would change nothing is drawn done (dashed, a
- * check) and does not send: in a fight the server answers a no-op with the
- * enemy's swing, so the deck keeps it from being pressed, as it keeps every
- * refused row. The bag's line leaves the chips as they are.
+ * A chip is one of three things, in the bag and the deck alike (see
+ * `AutoEquipChipState`): a set to switch to, the set being worn (filled,
+ * tagged MAX, the bold one), or a set the player owns nothing for (dashed
+ * and dim). A worn chip never sends. An empty one does not send from the
+ * deck, where a no-op must not be pressable in a fight; from the bag it
+ * still asks, free of a turn, so the feed can say what is missing to a
+ * finger that gets no flyout.
  */
 export default function AutoEquipRow({ disabled, onAction, layout = 'inline' }: AutoEquipRowProps) {
   const inventory = useGameStore((state) => state.inventory)
   const player = useGameStore((state) => state.player)
   const [skipNegatives, setSkipNegatives] = useAutoEquipSkipNegatives()
   const [open, setOpen] = useState(false)
-  // The "what does MAX do" note: shown on hover or focus, and on a tap where there is no hover.
+  // The "what does Auto Gear do" note: shown on hover or focus, and on a tap where there is no hover.
   const [infoOpen, setInfoOpen] = useState(false)
   const [pending, setPending] = useState<AutoEquipMode | null>(null)
   const [hovered, setHovered] = useState<AutoEquipModeDef | null>(null)
@@ -135,7 +150,7 @@ export default function AutoEquipRow({ disabled, onAction, layout = 'inline' }: 
     return () => document.removeEventListener('mousedown', handlePointerDown)
   }, [open])
 
-  // Every mode planned against what is owned now, for the flyout and, in the deck, the done chips.
+  // Every mode planned against what is owned now, for the flyout and each chip's state.
   const previews = useMemo(() => {
     const byMode = {} as Record<AutoEquipMode, AutoEquipPreview>
     for (const mode of AUTO_EQUIP_MODES) byMode[mode.id] = previewAutoEquip(player, inventory, mode.id, skipNegatives)
@@ -161,7 +176,8 @@ export default function AutoEquipRow({ disabled, onAction, layout = 'inline' }: 
 
   const run = (mode: AutoEquipMode) => {
     if (pending) return
-    if (inDeck && !previews[mode].changed) return
+    const { state } = previews[mode]
+    if (state === 'worn' || (state === 'empty' && inDeck)) return
     showPreview(null)
     inventoryAtPressRef.current = inventory
     setPending(mode)
@@ -172,25 +188,27 @@ export default function AutoEquipRow({ disabled, onAction, layout = 'inline' }: 
 
   const chips = AUTO_EQUIP_MODES.map((mode) => {
     const inFlight = pending === mode.id
-    const done = inDeck && !previews[mode.id].changed
+    const { state } = previews[mode.id]
+    const inert = state === 'worn' || (state === 'empty' && inDeck)
+    const tone = state === 'worn' ? `${CHIP_WORN} ${mode.wornClassName}` : state === 'empty' ? CHIP_EMPTY : `${CHIP_SWITCH} ${mode.className}`
     return (
       <button
         key={mode.id}
         type="button"
         disabled={locked}
         aria-busy={inFlight}
-        // Not `disabled`: a done chip still answers hover with the flyout, which says why.
-        aria-disabled={done || undefined}
+        // Not `disabled`: a chip with nothing to do still answers hover with the flyout, which says why.
+        aria-disabled={inert || undefined}
         aria-describedby={hovered?.id === mode.id ? 'auto-equip-preview' : undefined}
         onClick={() => run(mode.id)}
         onPointerEnter={onPointerEnter(mode)}
         onPointerLeave={() => showPreview(null)}
         onFocus={() => showPreview(mode)}
         onBlur={() => showPreview(null)}
-        className={`${CHIP} ${done ? CHIP_DONE : mode.className} ${inFlight ? 'animate-pulse !opacity-90' : ''}`}
+        className={`${CHIP} ${tone} ${inFlight ? 'animate-pulse !opacity-90' : ''}`}
       >
         {mode.label}
-        {done && <span aria-hidden="true"> ✓</span>}
+        {state === 'worn' && <span className={`${CHIP_TAG} ${mode.tagClassName}`}>MAX</span>}
       </button>
     )
   })
@@ -201,8 +219,8 @@ export default function AutoEquipRow({ disabled, onAction, layout = 'inline' }: 
       onClick={() => setOpen((prev) => !prev)}
       aria-haspopup="true"
       aria-expanded={open}
-      aria-label="Auto-equip options"
-      title="Auto-equip options"
+      aria-label="Auto Gear options"
+      title="Auto Gear options"
       className={`rounded border transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus ${inDeck ? 'p-2' : 'p-1'} ${
         skipNegatives
           ? 'text-status-error border-status-error/50 bg-status-error/10'
@@ -240,8 +258,8 @@ export default function AutoEquipRow({ disabled, onAction, layout = 'inline' }: 
           density="deck"
           icon="magicarmor"
           iconClass="text-stat-def opacity-90"
-          name="Max gear"
-          subline={<span className="text-[10px] text-fg-muted">Best gear you own for one stat · takes 1 turn</span>}
+          name="Auto Gear"
+          subline={<span className="text-[10px] text-fg-muted">Puts on your best for one stat · takes 1 turn</span>}
           extra={
             <>
               <span className="mt-1.5 flex flex-wrap items-center gap-1.5">{chips}</span>
@@ -260,7 +278,7 @@ export default function AutoEquipRow({ disabled, onAction, layout = 'inline' }: 
 
   return (
     <div ref={rootRef} className="relative flex flex-wrap items-center gap-1.5">
-      <span className="text-[10px] font-semibold uppercase tracking-wider text-fg-muted">Max</span>
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-fg-muted">Auto gear</span>
       <button
         type="button"
         onClick={() => setInfoOpen((prev) => !prev)}
@@ -268,7 +286,7 @@ export default function AutoEquipRow({ disabled, onAction, layout = 'inline' }: 
         onMouseLeave={() => setInfoOpen(false)}
         onFocus={() => setInfoOpen(true)}
         onBlur={() => setInfoOpen(false)}
-        aria-label="What the MAX buttons do"
+        aria-label="What Auto Gear does"
         aria-expanded={infoOpen}
         aria-describedby={infoOpen ? 'auto-equip-info' : undefined}
         className="-ml-1 rounded-full p-0.5 text-fg-muted/70 transition-colors hover:text-fg-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
@@ -281,7 +299,7 @@ export default function AutoEquipRow({ disabled, onAction, layout = 'inline' }: 
           role="tooltip"
           className={`${FLYOUT} ${side} w-64`}
         >
-          <p className="text-fg-primary">One tap puts on the best gear you own for that stat.</p>
+          <p className="text-fg-primary">One tap puts on the best gear you own for that stat. MAX marks what you already have on.</p>
           <ul className="mt-1.5 space-y-0.5">
             {AUTO_EQUIP_MODES.map((mode) => (
               <li key={mode.id}>
@@ -292,8 +310,11 @@ export default function AutoEquipRow({ disabled, onAction, layout = 'inline' }: 
         </div>
       )}
       {popovers}
-      {chips}
-      {filter}
+      {/* One item, so a narrow bag drops the chips and their filter to a line of their own together instead of orphaning the last button. */}
+      <span className="flex flex-wrap items-center gap-1.5">
+        {chips}
+        {filter}
+      </span>
     </div>
   )
 }

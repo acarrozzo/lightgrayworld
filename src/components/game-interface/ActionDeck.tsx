@@ -36,7 +36,7 @@ export interface ActionDeckProps {
   onCastSpell: (spellId: string) => void
   onUseItem: (playerItemId: string, action: string) => void
   /**
-   * The MAX chips at the foot of the Attack list: one tap dresses for a stat,
+   * The Auto Gear chips at the foot of the Attack list: one tap dresses for a stat,
    * the same `auto_equip` the bag's line sends. Left out, no gear row.
    */
   onAutoEquip?: (action: AutoEquipAction) => void

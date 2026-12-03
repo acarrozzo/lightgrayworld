@@ -305,6 +305,26 @@ test('DEF: a weapon with DEF is kept over fists when no shield beats it', () => 
   assert.deepEqual(plan.changes, [])
 })
 
+test('dressed: 1H and 2H each need their own kind of weapon in hand, the other stats any piece that raises them', () => {
+  // A one-hander worn and no two-hander owned: nothing changes for either STR chip, but only 1H is the set being worn.
+  const sword = [melee('steel-sword', { str: 27 }, { worn: true }), row('iron-helm', 'HEAD', { def: 9 }, { worn: true })]
+  const oneHanded = planAutoEquip(sword, { mode: 'str1h' })
+  const twoHanded = planAutoEquip(sword, { mode: 'str2h' })
+  assert.deepEqual([oneHanded.changes.length, oneHanded.dressed], [0, true])
+  assert.deepEqual([twoHanded.changes.length, twoHanded.dressed], [0, false])
+
+  // DEF is on through the helm, sword or no sword; nothing owned carries MAG.
+  assert.equal(planAutoEquip(sword, { mode: 'def' }).dressed, true)
+  const mag = planAutoEquip(sword, { mode: 'mag' })
+  assert.deepEqual([mag.changes.length, mag.dressed], [0, false])
+
+  // A plan that would put the set on is dressed too: it describes where the press lands.
+  const axe = [...sword, melee('great-axe', { str: 45 }, { twoHanded: true })]
+  const swap = planAutoEquip(axe, { mode: 'str2h' })
+  assert.ok(swap.changes.length > 0)
+  assert.equal(swap.dressed, true)
+})
+
 test('an unknown mode is refused', () => {
   assert.throws(() => planAutoEquip([], { mode: 'hp' }), /unknown mode/)
 })

@@ -5,8 +5,9 @@ import { effectiveStats, STAT_KEYS, type StatKey } from './effective-stats'
 import type { InventoryItem, Player } from './game-state'
 
 /**
- * The MAX row on the character panel: the original's `max 1h / 2h / dex / mag`
- * buttons. Each chip sends one `auto_equip` action; the server plans and
+ * Auto Gear (the original's `max 1h / 2h / dex / mag` buttons, and still the
+ * "MAX row" in code): the bag's line and the deck's gear row. Each chip
+ * sends one `auto_equip` action; the server plans and
  * applies the whole loadout (services/auto-equip-service.js). The mode ids,
  * the labels, and the hover flyout's preview live here; it runs the same
  * planner the server does (game-data/auto-equip-plan.js) on the store's
@@ -20,6 +21,10 @@ export interface AutoEquipModeDef {
   title: string
   /** Chip colour: the stat the mode maximises, in the same roles Core Stats use. */
   className: string
+  /** The chip while its set is the one being worn: filled with the stat, the label on top. */
+  wornClassName: string
+  /** The MAX tag inside a worn chip: the stat's colour on the dark inset. */
+  tagClassName: string
 }
 
 const STR_CHIP = 'text-stat-str border-stat-str/50 bg-stat-str/10 hover:bg-stat-str/25'
@@ -27,12 +32,17 @@ const DEX_CHIP = 'text-stat-dex border-stat-dex/50 bg-stat-dex/10 hover:bg-stat-
 const MAG_CHIP = 'text-stat-mag border-stat-mag/50 bg-stat-mag/10 hover:bg-stat-mag/25'
 const DEF_CHIP = 'text-stat-def border-stat-def/50 bg-stat-def/10 hover:bg-stat-def/25'
 
+const STR_WORN = 'text-fg-on-accent border-stat-str bg-stat-str'
+const DEX_WORN = 'text-fg-on-accent border-stat-dex bg-stat-dex'
+const MAG_WORN = 'text-fg-on-accent border-stat-mag bg-stat-mag'
+const DEF_WORN = 'text-fg-on-accent border-stat-def bg-stat-def'
+
 export const AUTO_EQUIP_MODES: readonly AutoEquipModeDef[] = [
-  { id: 'str1h', label: '1H', title: 'Best one-handed weapon, off-hand item and gear for STR', className: STR_CHIP },
-  { id: 'str2h', label: '2H', title: 'Best two-handed weapon and gear for STR', className: STR_CHIP },
-  { id: 'dex', label: 'DEX', title: 'Best ranged weapon and gear for DEX', className: DEX_CHIP },
-  { id: 'mag', label: 'MAG', title: 'Best weapon and gear for MAG', className: MAG_CHIP },
-  { id: 'def', label: 'DEF', title: 'Best shield, armor and gear for DEF', className: DEF_CHIP },
+  { id: 'str1h', label: '1H', title: 'Best one-handed weapon, off-hand item and gear for STR', className: STR_CHIP, wornClassName: STR_WORN, tagClassName: 'text-stat-str' },
+  { id: 'str2h', label: '2H', title: 'Best two-handed weapon and gear for STR', className: STR_CHIP, wornClassName: STR_WORN, tagClassName: 'text-stat-str' },
+  { id: 'dex', label: 'DEX', title: 'Best ranged weapon and gear for DEX', className: DEX_CHIP, wornClassName: DEX_WORN, tagClassName: 'text-stat-dex' },
+  { id: 'mag', label: 'MAG', title: 'Best weapon and gear for MAG', className: MAG_CHIP, wornClassName: MAG_WORN, tagClassName: 'text-stat-mag' },
+  { id: 'def', label: 'DEF', title: 'Best shield, armor and gear for DEF', className: DEF_CHIP, wornClassName: DEF_WORN, tagClassName: 'text-stat-def' },
 ]
 
 /**
@@ -52,7 +62,7 @@ export const hasGearForMaxRow = (inventory: InventoryItem[]) => inventory.filter
 export const useAutoEquipSkipNegatives = createBooleanDeviceSetting('lg:auto-equip-skip-negatives')
 
 const planner = require('@/lib/game-data/auto-equip-plan') as {
-  MODES: Record<AutoEquipMode, { stat: StatKey }>
+  MODES: Record<AutoEquipMode, { stat: StatKey; weaponLabel: string; needsWeapon?: boolean }>
   planAutoEquip: (
     inventory: InventoryItem[],
     options: { mode: AutoEquipMode; skipNegatives?: boolean; skillLevels?: Record<string, number> | null; base?: number }
@@ -62,13 +72,27 @@ const planner = require('@/lib/game-data/auto-equip-plan') as {
     before: number
     after: number
     deltas: Record<StatKey, number>
+    dressed: boolean
   }
 }
+
+/**
+ * What a chip is, from what pressing it would do:
+ * - `switch`: gear would change; the chip sends.
+ * - `worn`: nothing would change because the best set for it is already on.
+ *   The bold one, tagged MAX.
+ * - `empty`: nothing would change because nothing owned is for it (no
+ *   two-hander for 2H, nothing with MAG). The only chip that looks off.
+ */
+export type AutoEquipChipState = 'switch' | 'worn' | 'empty'
 
 /** What one MAX chip would do if pressed now. */
 export interface AutoEquipPreview {
   stat: StatKey
   changed: boolean
+  state: AutoEquipChipState
+  /** For an `empty` chip: what is missing, as a sentence. */
+  emptyReason: string | null
   /** The target stat as the header shows it, now and after. */
   before: number
   after: number
@@ -89,9 +113,15 @@ export function previewAutoEquip(player: Player | null | undefined, inventory: I
   const { stat: key } = planner.MODES[mode]
   const stats = effectiveStats(player, inventory)
   const plan = planner.planAutoEquip(inventory, { mode, skipNegatives, skillLevels: player?.skills ?? null, base: stats[key].core + stats[key].buff })
+  const changed = plan.changes.length > 0
+  const state: AutoEquipChipState = changed ? 'switch' : plan.dressed ? 'worn' : 'empty'
+  const { weaponLabel, needsWeapon } = planner.MODES[mode]
+  const statLabel = key.toUpperCase()
   return {
     stat: plan.stat,
-    changed: plan.changes.length > 0,
+    changed,
+    state,
+    emptyReason: state !== 'empty' ? null : needsWeapon ? `You own no ${weaponLabel} that raises ${statLabel}.` : `Nothing you own raises ${statLabel}.`,
     before: plan.before,
     after: plan.after,
     current: { str: stats.str.total, dex: stats.dex.total, mag: stats.mag.total, def: stats.def.total },

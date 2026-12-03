@@ -1,5 +1,5 @@
 /**
- * The MAX row's hover preview: the client runs the server's planner on the
+ * The Auto Gear row's hover preview and chip states: the client runs the server's planner on the
  * store's rows, so the flyout says what a press would do. Its "before" is the header's number
  * (effectiveStats), and the deltas cover every stat, not only the one being
  * maximized.
@@ -71,4 +71,22 @@ test('nothing to change: the flyout shows only the stat as it stands', () => {
   assert.equal(preview.swaps, 0)
   assert.deepEqual(previewRows(preview).map((r) => r.delta), [0, 0, 0, 0])
   assert.deepEqual(previewRows(preview)[0], { stat: 'str', from: 375, to: 375, delta: 0 })
+})
+
+test('a chip is a set to switch to, the set being worn, or one the player owns nothing for', () => {
+  const axe = row('great-axe', 'MAIN_HAND', { str: 45 }, { worn: true, twoHanded: true, category: 'MELEE' })
+  const sword = row('steel-sword', 'MAIN_HAND', { str: 27 }, { category: 'MELEE' })
+  const p = player({ strMod: 45, defMod: 0, skills: {} })
+
+  // The two-hander is on: 2H is worn (the MAX chip), 1H would switch to the sword.
+  const inv = [axe, sword]
+  assert.equal(previewAutoEquip(p, inv, 'str2h', false).state, 'worn')
+  assert.equal(previewAutoEquip(p, inv, 'str2h', false).emptyReason, null)
+  assert.equal(previewAutoEquip(p, inv, 'str1h', false).state, 'switch')
+
+  // Nothing owned for the rest: never lit, and each says what is missing.
+  const dex = previewAutoEquip(p, inv, 'dex', false)
+  assert.deepEqual([dex.state, dex.emptyReason], ['empty', 'Nothing you own raises DEX.'])
+  const oneHanded = previewAutoEquip(p, [axe], 'str1h', false)
+  assert.deepEqual([oneHanded.state, oneHanded.emptyReason], ['empty', 'You own no one-handed weapon that raises STR.'])
 })
